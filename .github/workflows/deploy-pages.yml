@@ -72,6 +72,7 @@ jobs:
             --exclude='.git' \
             --exclude='.github' \
             --exclude='scripts' \
+            --exclude='worker' \
             --exclude='.gitignore' \
             main-src/ _site/
 
@@ -81,6 +82,7 @@ jobs:
               --exclude='.git' \
               --exclude='.github' \
               --exclude='scripts' \
+              --exclude='worker' \
               --exclude='.gitignore' \
               --exclude='CNAME' \
               beta-src/ _site/beta/

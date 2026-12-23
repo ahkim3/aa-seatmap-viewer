@@ -315,8 +315,91 @@ swapBtn.addEventListener("click", () => {
     updateRouteFlightChips();
 });
 
+// --- Live API Lookup (Cloudflare Worker -> AirLabs, with static fallback) ---
+const liveFlightCache = new Map();
+const liveRouteCache = new Map();
+let liveFlightTimer = null;
+let liveRouteTimer = null;
+let liveFlightAbort = null;
+let liveRouteAbort = null;
+
+function getLiveApiBaseUrl() {
+    const raw = (window.APP_CONFIG && window.APP_CONFIG.LIVE_API_BASE_URL) || "";
+    return String(raw).trim().replace(/\/+$/, "");
+}
+
+function scheduleLiveFlightLookup(flightNum) {
+    const baseUrl = getLiveApiBaseUrl();
+    if (!baseUrl || !/^[1-9]\d{0,3}$/.test(flightNum)) return;
+    if (liveFlightCache.has(flightNum)) return;
+
+    clearTimeout(liveFlightTimer);
+    if (liveFlightAbort) liveFlightAbort.abort();
+
+    liveFlightTimer = setTimeout(async () => {
+        const controller = new AbortController();
+        liveFlightAbort = controller;
+        try {
+            const res = await fetch(
+                `${baseUrl}/api/flight?number=${encodeURIComponent(flightNum)}`,
+                { signal: controller.signal }
+            );
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data?.routes)) {
+                liveFlightCache.set(flightNum, data.routes);
+                if (flightInput.value.trim().replace(/^0+/, "") === flightNum) {
+                    updateFlightSuggestions(true);
+                }
+            }
+        } catch (err) {
+            if (err && err.name !== "AbortError") {
+                console.warn("Live flight lookup unavailable:", err);
+            }
+        }
+    }, 450);
+}
+
+function scheduleLiveRouteLookup(origin, dest) {
+    const baseUrl = getLiveApiBaseUrl();
+    if (!baseUrl || !window.isValidAirportCode(origin) || !window.isValidAirportCode(dest)) {
+        return;
+    }
+    const key = `${origin}-${dest}`;
+    if (liveRouteCache.has(key)) return;
+
+    clearTimeout(liveRouteTimer);
+    if (liveRouteAbort) liveRouteAbort.abort();
+
+    liveRouteTimer = setTimeout(async () => {
+        const controller = new AbortController();
+        liveRouteAbort = controller;
+        try {
+            const res = await fetch(
+                `${baseUrl}/api/route?origin=${encodeURIComponent(origin)}&dest=${encodeURIComponent(dest)}`,
+                { signal: controller.signal }
+            );
+            if (!res.ok) return;
+            const data = await res.json();
+            if (Array.isArray(data?.flights)) {
+                liveRouteCache.set(key, data.flights);
+                if (
+                    originInput.value.trim().toUpperCase() === origin &&
+                    destInput.value.trim().toUpperCase() === dest
+                ) {
+                    updateRouteFlightChips(true);
+                }
+            }
+        } catch (err) {
+            if (err && err.name !== "AbortError") {
+                console.warn("Live route lookup unavailable:", err);
+            }
+        }
+    }, 350);
+}
+
 // --- Flight & Route Suggestions ---
-function updateFlightSuggestions() {
+function updateFlightSuggestions(skipLiveFetch = false) {
     const flightNum = flightInput.value.trim().replace(/^0+/, "");
     if (!flightNum) {
         flightSuggestionBar.classList.add("hidden");
@@ -324,16 +407,28 @@ function updateFlightSuggestions() {
         return;
     }
 
+    if (!skipLiveFetch) {
+        scheduleLiveFlightLookup(flightNum);
+    }
+
     const verifyLink = `<a href="${FLIGHTAWARE_BASE_URL}${encodeURIComponent(
         flightNum
     )}" target="_blank" rel="noopener noreferrer" class="text-aa-blue hover:underline shrink-0">Verify on FlightAware</a>`;
 
-    const routes = window.AA_FLIGHTS_READY ? window.getRoutesForFlight(flightNum) : [];
+    const hasLive = liveFlightCache.has(flightNum);
+    const liveRoutes = hasLive ? liveFlightCache.get(flightNum) : [];
+    const staticRoutes = window.AA_FLIGHTS_READY ? window.getRoutesForFlight(flightNum) : [];
+    const routes = liveRoutes.length ? liveRoutes : staticRoutes;
+
     if (!routes.length) {
         flightSuggestionBar.className =
             "mt-2 text-xs text-gray-500 flex items-center justify-between gap-2";
+        const msg =
+            getLiveApiBaseUrl() && !hasLive
+                ? `Checking schedule for AA ${escapeHtml(flightNum)}...`
+                : `No saved schedule for AA ${escapeHtml(flightNum)}.`;
         flightSuggestionBar.innerHTML = `
-            <span>No saved schedule for AA ${escapeHtml(flightNum)}.</span>
+            <span>${msg}</span>
             ${verifyLink}
         `;
         return;
@@ -405,21 +500,26 @@ function updateFlightSuggestions() {
     });
 }
 
-function updateRouteFlightChips() {
+function updateRouteFlightChips(skipLiveFetch = false) {
     const origin = originInput.value.trim().toUpperCase();
     const dest = destInput.value.trim().toUpperCase();
-    if (
-        !window.AA_FLIGHTS_READY ||
-        origin.length !== 3 ||
-        dest.length !== 3 ||
-        origin === dest
-    ) {
+    if (origin.length !== 3 || dest.length !== 3 || origin === dest) {
         routeFlightsBar.classList.add("hidden");
         routeFlightsList.innerHTML = "";
         return;
     }
 
-    const flights = window.getFlightsForRoute(origin, dest);
+    if (!skipLiveFetch) {
+        scheduleLiveRouteLookup(origin, dest);
+    }
+
+    const key = `${origin}-${dest}`;
+    const liveFlights = liveRouteCache.has(key) ? liveRouteCache.get(key) : [];
+    const staticFlights = window.AA_FLIGHTS_READY
+        ? window.getFlightsForRoute(origin, dest)
+        : [];
+    const flights = liveFlights.length ? liveFlights : staticFlights;
+
     if (!flights.length) {
         routeFlightsBar.classList.add("hidden");
         routeFlightsList.innerHTML = "";

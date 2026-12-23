@@ -1,7 +1,7 @@
 // AA Flight Seat Map Finder — App Logic
 
 const AA_BASE_URL = "https://www.aa.com/seats/view";
-const FLIGHTAWARE_BASE_URL = "https://www.flightaware.com/live/flight/AA";
+const FLIGHTAWARE_BASE_URL = "https://www.flightaware.com/live/flight/AAL";
 const HISTORY_STORAGE_KEY = "aa_seatmap_history_v1";
 const MAX_HISTORY_ITEMS = 12;
 const AA_BOOKING_WINDOW_DAYS = 331;

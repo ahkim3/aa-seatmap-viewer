@@ -128,6 +128,32 @@ function formatRouteSchedule(route) {
     return parts.join(", ");
 }
 
+const DAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+function getSelectedDayKey() {
+    const parsed = parseIsoDate(dateInput.value);
+    if (!parsed) return "";
+    return DAY_KEYS[parsed.date.getDay()] || "";
+}
+
+function filterBySelectedDay(items) {
+    const dayKey = getSelectedDayKey();
+    if (!dayKey || !Array.isArray(items) || !items.length) {
+        return { matched: items || [], dayFilteredOut: false };
+    }
+    const hasDaysInfo = items.some((i) => Array.isArray(i.days) && i.days.length > 0);
+    if (!hasDaysInfo) {
+        return { matched: items, dayFilteredOut: false };
+    }
+    const matching = items.filter(
+        (i) => !Array.isArray(i.days) || !i.days.length || i.days.includes(dayKey)
+    );
+    if (matching.length) {
+        return { matched: matching, dayFilteredOut: false };
+    }
+    return { matched: items, dayFilteredOut: true };
+}
+
 function updateDateHint() {
     const parsed = parseIsoDate(dateInput.value);
     if (!parsed) {
@@ -158,9 +184,15 @@ document.querySelectorAll("[data-date-offset]").forEach((btn) => {
         const offset = Number(btn.getAttribute("data-date-offset") || 0);
         dateInput.value = getOffsetDateString(offset);
         updateDateHint();
+        updateFlightSuggestions(true);
+        updateRouteFlightChips(true);
     });
 });
-dateInput.addEventListener("change", updateDateHint);
+dateInput.addEventListener("change", () => {
+    updateDateHint();
+    updateFlightSuggestions(true);
+    updateRouteFlightChips(true);
+});
 
 // --- Airport Name & Autocomplete ---
 function showAirportName(inputEl, displayEl) {
@@ -328,6 +360,9 @@ function getLiveApiBaseUrl() {
     return String(raw).trim().replace(/\/+$/, "");
 }
 
+const liveFlightFailed = new Set();
+const liveRouteFailed = new Set();
+
 function scheduleLiveFlightLookup(flightNum) {
     const baseUrl = getLiveApiBaseUrl();
     if (!baseUrl || !/^[1-9]\d{0,3}$/.test(flightNum)) return;
@@ -344,9 +379,10 @@ function scheduleLiveFlightLookup(flightNum) {
                 `${baseUrl}/api/flight?number=${encodeURIComponent(flightNum)}`,
                 { signal: controller.signal }
             );
-            if (!res.ok) return;
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (Array.isArray(data?.routes)) {
+                liveFlightFailed.delete(flightNum);
                 liveFlightCache.set(flightNum, data.routes);
                 if (flightInput.value.trim().replace(/^0+/, "") === flightNum) {
                     updateFlightSuggestions(true);
@@ -354,10 +390,14 @@ function scheduleLiveFlightLookup(flightNum) {
             }
         } catch (err) {
             if (err && err.name !== "AbortError") {
+                liveFlightFailed.add(flightNum);
                 console.warn("Live flight lookup unavailable:", err);
+                if (flightInput.value.trim().replace(/^0+/, "") === flightNum) {
+                    updateFlightSuggestions(true);
+                }
             }
         }
-    }, 450);
+    }, 400);
 }
 
 function scheduleLiveRouteLookup(origin, dest) {
@@ -379,9 +419,10 @@ function scheduleLiveRouteLookup(origin, dest) {
                 `${baseUrl}/api/route?origin=${encodeURIComponent(origin)}&dest=${encodeURIComponent(dest)}`,
                 { signal: controller.signal }
             );
-            if (!res.ok) return;
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             if (Array.isArray(data?.flights)) {
+                liveRouteFailed.delete(key);
                 liveRouteCache.set(key, data.flights);
                 if (
                     originInput.value.trim().toUpperCase() === origin &&
@@ -392,10 +433,17 @@ function scheduleLiveRouteLookup(origin, dest) {
             }
         } catch (err) {
             if (err && err.name !== "AbortError") {
+                liveRouteFailed.add(key);
                 console.warn("Live route lookup unavailable:", err);
+                if (
+                    originInput.value.trim().toUpperCase() === origin &&
+                    destInput.value.trim().toUpperCase() === dest
+                ) {
+                    updateRouteFlightChips(true);
+                }
             }
         }
-    }, 350);
+    }, 300);
 }
 
 // --- Flight & Route Suggestions ---
@@ -407,6 +455,7 @@ function updateFlightSuggestions(skipLiveFetch = false) {
         return;
     }
 
+    const liveEnabled = Boolean(getLiveApiBaseUrl());
     if (!skipLiveFetch) {
         scheduleLiveFlightLookup(flightNum);
     }
@@ -416,19 +465,32 @@ function updateFlightSuggestions(skipLiveFetch = false) {
     )}" target="_blank" rel="noopener noreferrer" class="text-aa-blue hover:underline shrink-0">Verify on FlightAware</a>`;
 
     const hasLive = liveFlightCache.has(flightNum);
-    const liveRoutes = hasLive ? liveFlightCache.get(flightNum) : [];
-    const staticRoutes = window.AA_FLIGHTS_READY ? window.getRoutesForFlight(flightNum) : [];
-    const routes = liveRoutes.length ? liveRoutes : staticRoutes;
+    const liveErrored = liveFlightFailed.has(flightNum);
+
+    // When live API is enabled, wait for it instead of flashing stale static BTS rows
+    if (liveEnabled && !hasLive && !liveErrored) {
+        flightSuggestionBar.className =
+            "mt-2 text-xs text-gray-500 flex items-center justify-between gap-2";
+        flightSuggestionBar.innerHTML = `
+            <span>Checking schedule for AA ${escapeHtml(flightNum)}...</span>
+            ${verifyLink}
+        `;
+        return;
+    }
+
+    const rawRoutes = hasLive
+        ? liveFlightCache.get(flightNum)
+        : window.AA_FLIGHTS_READY
+          ? window.getRoutesForFlight(flightNum)
+          : [];
+
+    const { matched: routes, dayFilteredOut } = filterBySelectedDay(rawRoutes);
 
     if (!routes.length) {
         flightSuggestionBar.className =
             "mt-2 text-xs text-gray-500 flex items-center justify-between gap-2";
-        const msg =
-            getLiveApiBaseUrl() && !hasLive
-                ? `Checking schedule for AA ${escapeHtml(flightNum)}...`
-                : `No saved schedule for AA ${escapeHtml(flightNum)}.`;
         flightSuggestionBar.innerHTML = `
-            <span>${msg}</span>
+            <span>No scheduled route found for AA ${escapeHtml(flightNum)}.</span>
             ${verifyLink}
         `;
         return;
@@ -440,7 +502,7 @@ function updateFlightSuggestions(skipLiveFetch = false) {
         (r) => r.origin === curOrigin && r.destination === curDest
     );
 
-    if (matchedRoute) {
+    if (matchedRoute && !dayFilteredOut) {
         const sched = formatRouteSchedule(matchedRoute);
         flightSuggestionBar.className =
             "mt-2 text-xs text-gray-600 flex flex-wrap items-center justify-between gap-2 bg-aa-light px-3 py-2 rounded-lg";
@@ -454,9 +516,10 @@ function updateFlightSuggestions(skipLiveFetch = false) {
     const hasDifferentRoute =
         curOrigin.length === 3 && curDest.length === 3 && !matchedRoute;
 
-    flightSuggestionBar.className = hasDifferentRoute
-        ? "mt-2 text-xs text-amber-800 bg-amber-50 px-3 py-2 rounded-lg space-y-1.5"
-        : "mt-2 text-xs text-gray-600 bg-aa-light px-3 py-2 rounded-lg space-y-1.5";
+    flightSuggestionBar.className =
+        hasDifferentRoute || dayFilteredOut
+            ? "mt-2 text-xs text-amber-800 bg-amber-50 px-3 py-2 rounded-lg space-y-1.5"
+            : "mt-2 text-xs text-gray-600 bg-aa-light px-3 py-2 rounded-lg space-y-1.5";
 
     const rowsHtml = routes
         .map((r) => {
@@ -476,9 +539,13 @@ function updateFlightSuggestions(skipLiveFetch = false) {
         })
         .join("");
 
-    const label = hasDifferentRoute
-        ? `Heads up: AA ${escapeHtml(flightNum)} usually flies:`
-        : `Suggested route for AA ${escapeHtml(flightNum)}:`;
+    let label = `Suggested route for AA ${escapeHtml(flightNum)}:`;
+    if (dayFilteredOut) {
+        const dayName = getSelectedDayKey().replace(/^./, (c) => c.toUpperCase());
+        label = `Heads up: AA ${escapeHtml(flightNum)} does not typically operate on ${dayName}:`;
+    } else if (hasDifferentRoute) {
+        label = `Heads up: AA ${escapeHtml(flightNum)} usually flies:`;
+    }
 
     flightSuggestionBar.innerHTML = `
         <div class="flex items-center justify-between gap-2">
@@ -494,7 +561,7 @@ function updateFlightSuggestions(skipLiveFetch = false) {
             destInput.value = btn.getAttribute("data-autofill-dest");
             showAirportName(originInput, originNameEl);
             showAirportName(destInput, destNameEl);
-            updateFlightSuggestions();
+            updateFlightSuggestions(true);
             updateRouteFlightChips();
         });
     });
@@ -509,16 +576,29 @@ function updateRouteFlightChips(skipLiveFetch = false) {
         return;
     }
 
+    const liveEnabled = Boolean(getLiveApiBaseUrl());
     if (!skipLiveFetch) {
         scheduleLiveRouteLookup(origin, dest);
     }
 
     const key = `${origin}-${dest}`;
-    const liveFlights = liveRouteCache.has(key) ? liveRouteCache.get(key) : [];
-    const staticFlights = window.AA_FLIGHTS_READY
-        ? window.getFlightsForRoute(origin, dest)
-        : [];
-    const flights = liveFlights.length ? liveFlights : staticFlights;
+    const hasLive = liveRouteCache.has(key);
+    const liveErrored = liveRouteFailed.has(key);
+
+    if (liveEnabled && !hasLive && !liveErrored) {
+        routeFlightsLabel.textContent = `Checking flights on ${origin} → ${dest}...`;
+        routeFlightsList.innerHTML = "";
+        routeFlightsBar.classList.remove("hidden");
+        return;
+    }
+
+    const rawFlights = hasLive
+        ? liveRouteCache.get(key)
+        : window.AA_FLIGHTS_READY
+          ? window.getFlightsForRoute(origin, dest)
+          : [];
+
+    const { matched: flights } = filterBySelectedDay(rawFlights);
 
     if (!flights.length) {
         routeFlightsBar.classList.add("hidden");
@@ -543,7 +623,7 @@ function updateRouteFlightChips(skipLiveFetch = false) {
         chip.addEventListener("click", () => {
             flightInput.value = entry.flightNumber;
             updateFlightSuggestions();
-            updateRouteFlightChips();
+            updateRouteFlightChips(true);
         });
         routeFlightsList.appendChild(chip);
     });

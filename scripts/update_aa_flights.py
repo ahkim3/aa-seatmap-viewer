@@ -2,9 +2,9 @@
 """Update data/aa-flights.json with recent American Airlines (AAL) flights.
 
 Pulls recent flights from the free OpenSky Network API across sliding 2-hour
-windows over the past 24 hours, maps ICAO airport codes to IATA codes using
-airports.csv, and merges results into data/aa-flights.json (pruning entries
-older than RETENTION_DAYS).
+windows over the past 24 hours, maps ICAO airport codes to IATA codes and
+local time zones using airports.csv, extracts approximate local departure/arrival
+times and flight duration, and merges results into data/aa-flights.json.
 
 Optional environment variables for higher OpenSky rate limits:
   OPENSKY_USERNAME / OPENSKY_PASSWORD
@@ -23,6 +23,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = ROOT / "airports.csv"
@@ -36,16 +37,34 @@ HOURS_LOOKBACK = 24
 REQUEST_TIMEOUT_SECONDS = 25
 
 
-def load_icao_to_iata() -> dict[str, str]:
-    mapping: dict[str, str] = {}
+def load_airport_metadata() -> tuple[dict[str, str], dict[str, str]]:
+    """Return (icao_to_iata, iata_to_tz) from airports.csv."""
+    icao_to_iata: dict[str, str] = {}
+    iata_to_tz: dict[str, str] = {}
     with CSV_PATH.open("r", encoding="utf-8", newline="") as f:
         reader = csv.DictReader(f)
         for row in reader:
             code = (row.get("code") or "").strip().upper()
             icao = (row.get("icao") or "").strip().upper()
-            if IATA_RE.match(code) and len(icao) == 4:
-                mapping[icao] = code
-    return mapping
+            tz_name = (row.get("time_zone") or "").strip()
+            if IATA_RE.match(code):
+                if len(icao) == 4:
+                    icao_to_iata[icao] = code
+                if tz_name:
+                    iata_to_tz[code] = tz_name
+    return icao_to_iata, iata_to_tz
+
+
+def format_local_hhmm(ts: int | None, tz_name: str | None) -> tuple[str, str]:
+    """Convert Unix timestamp to (HH:MM, TZ_ABBR) in the airport's local time zone."""
+    if not ts:
+        return "", ""
+    try:
+        tz = ZoneInfo(tz_name) if tz_name else timezone.utc
+    except ZoneInfoNotFoundError:
+        tz = timezone.utc
+    dt = datetime.fromtimestamp(ts, tz=tz)
+    return dt.strftime("%H:%M"), dt.tzname() or ""
 
 
 def load_existing() -> dict:
@@ -81,17 +100,45 @@ def merge_observation(
     origin: str,
     dest: str,
     seen_date: str,
+    dep_time: str,
+    dep_tz: str,
+    arr_time: str,
+    arr_tz: str,
+    duration_min: int | None,
 ) -> None:
     if origin == dest:
         return
     routes = flights.setdefault(flight_num, [])
     for entry in routes:
         if entry.get("o") == origin and entry.get("d") == dest:
-            if seen_date > entry.get("s", ""):
+            if seen_date >= entry.get("s", ""):
                 entry["s"] = seen_date
+                if dep_time:
+                    entry["dep"] = dep_time
+                if dep_tz:
+                    entry["dtz"] = dep_tz
+                if arr_time:
+                    entry["arr"] = arr_time
+                if arr_tz:
+                    entry["atz"] = arr_tz
+                if duration_min and 15 <= duration_min <= 1200:
+                    entry["dur"] = duration_min
+                entry.pop("seed", None)
             entry["c"] = int(entry.get("c", 1)) + 1
             return
-    routes.append({"o": origin, "d": dest, "s": seen_date, "c": 1})
+
+    record: dict = {"o": origin, "d": dest, "s": seen_date, "c": 1}
+    if dep_time:
+        record["dep"] = dep_time
+    if dep_tz:
+        record["dtz"] = dep_tz
+    if arr_time:
+        record["arr"] = arr_time
+    if arr_tz:
+        record["atz"] = arr_tz
+    if duration_min and 15 <= duration_min <= 1200:
+        record["dur"] = duration_min
+    routes.append(record)
 
 
 def prune_stale(flights: dict[str, list[dict]], cutoff_date: str) -> dict[str, list[dict]]:
@@ -112,7 +159,7 @@ def prune_stale(flights: dict[str, list[dict]], cutoff_date: str) -> dict[str, l
 
 
 def main() -> None:
-    icao_to_iata = load_icao_to_iata()
+    icao_to_iata, iata_to_tz = load_airport_metadata()
     data = load_existing()
     flights: dict[str, list[dict]] = data.get("flights", {})
 
@@ -140,9 +187,32 @@ def main() -> None:
                 dest = icao_to_iata.get(arr_icao)
                 if not origin or not dest or origin == dest:
                     continue
-                last_seen_ts = row.get("lastSeen") or win_end
-                seen_date = datetime.fromtimestamp(last_seen_ts, tz=timezone.utc).strftime("%Y-%m-%d")
-                merge_observation(flights, match.group(1), origin, dest, seen_date)
+
+                first_seen = row.get("firstSeen")
+                last_seen = row.get("lastSeen")
+                seen_ts = last_seen or first_seen or win_end
+                seen_date = datetime.fromtimestamp(seen_ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+                dep_time, dep_tz = format_local_hhmm(first_seen, iata_to_tz.get(origin))
+                arr_time, arr_tz = format_local_hhmm(last_seen, iata_to_tz.get(dest))
+                dur_min = (
+                    int(round((last_seen - first_seen) / 60))
+                    if first_seen and last_seen and last_seen > first_seen
+                    else None
+                )
+
+                merge_observation(
+                    flights,
+                    match.group(1),
+                    origin,
+                    dest,
+                    seen_date,
+                    dep_time,
+                    dep_tz,
+                    arr_time,
+                    arr_tz,
+                    dur_min,
+                )
                 observed += 1
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             print(f"Window {cursor}-{win_end} skipped: {exc}", file=sys.stderr)

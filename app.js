@@ -1,8 +1,9 @@
-// AA Flight Seat Map Finder — App Logic
-// Features: Airport autocomplete, AA flight/route suggestions, date validation,
+// AA Seat Map — App Logic
+// Airport autocomplete, typical AA flight times/routes, date validation,
 // shareable URLs, and localStorage search history with pinning.
 
 const AA_BASE_URL = "https://www.aa.com/seats/view";
+const FLIGHTAWARE_BASE_URL = "https://www.flightaware.com/live/flight/AAL";
 const HISTORY_STORAGE_KEY = "aa_seatmap_history_v1";
 const MAX_HISTORY_ITEMS = 15;
 const AA_BOOKING_WINDOW_DAYS = 331;
@@ -55,7 +56,7 @@ document.addEventListener("keydown", (e) => {
     }
 });
 
-// --- Date Utilities ---
+// --- Date & Time Utilities ---
 function formatLocalDate(dateObj) {
     const y = dateObj.getFullYear();
     const m = String(dateObj.getMonth() + 1).padStart(2, "0");
@@ -89,9 +90,32 @@ function formatShortDate(isoStr) {
     });
 }
 
+function formatDuration(minutes) {
+    if (!minutes || minutes <= 0) return "";
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+function formatRouteSchedule(route) {
+    const parts = [];
+    if (route.dep && route.arr) {
+        const depStr = route.depTz ? `${route.dep} ${route.depTz}` : route.dep;
+        const arrStr = route.arrTz ? `${route.arr} ${route.arrTz}` : route.arr;
+        parts.push(`~${depStr} – ${arrStr}`);
+    } else if (route.dep) {
+        parts.push(`Dep ~${route.dep}${route.depTz ? " " + route.depTz : ""}`);
+    }
+    if (route.durationMin) {
+        parts.push(formatDuration(route.durationMin));
+    }
+    return parts.join(" · ");
+}
+
 function updateDateHint() {
     const parsed = parseIsoDate(dateInput.value);
     if (!parsed) {
+        dateHintEl.classList.add("hidden");
         dateHintEl.textContent = "";
         return;
     }
@@ -101,11 +125,14 @@ function updateDateHint() {
 
     if (diffDays < 0) {
         dateHintEl.textContent =
-            "Note: This date is in the past; AA seat maps are usually only available for upcoming flights.";
+            "Date is in the past — AA seat maps are typically only available for upcoming flights.";
+        dateHintEl.classList.remove("hidden");
     } else if (diffDays > AA_BOOKING_WINDOW_DAYS) {
         dateHintEl.textContent =
-            "Note: AA typically publishes seat maps up to ~331 days in advance.";
+            "AA typically publishes seat maps up to ~331 days ahead.";
+        dateHintEl.classList.remove("hidden");
     } else {
+        dateHintEl.classList.add("hidden");
         dateHintEl.textContent = "";
     }
 }
@@ -130,8 +157,8 @@ function showAirportName(inputEl, displayEl) {
         const name = window.getAirportName(code);
         displayEl.textContent = name || "Unknown IATA code";
         displayEl.className = name
-            ? "text-xs text-gray-500 mt-1 min-h-[1.2em] truncate"
-            : "text-xs text-red-500 mt-1 min-h-[1.2em] truncate";
+            ? "text-[11px] text-slate-500 mt-1 min-h-[1.1em] truncate"
+            : "text-[11px] text-aa-red mt-1 min-h-[1.1em] truncate";
     });
 }
 
@@ -168,10 +195,10 @@ function setupAirportAutocomplete(inputEl, dropdownEl, displayEl) {
             btn.role = "option";
             btn.className = "autocomplete-item";
             btn.innerHTML = `
-                <span class="inline-flex items-center justify-center w-11 py-0.5 rounded bg-blue-50 text-aa-blue font-bold text-xs shrink-0">${airport.code}</span>
+                <span class="inline-flex items-center justify-center w-10 py-0.5 rounded bg-slate-100 text-aa-navy font-mono font-semibold text-xs shrink-0">${airport.code}</span>
                 <span class="min-w-0 flex-1">
-                    <span class="block text-xs font-semibold text-gray-800 truncate">${escapeHtml(airport.name)}</span>
-                    <span class="block text-[11px] text-gray-400 truncate">${escapeHtml(
+                    <span class="block text-xs font-medium text-slate-800 truncate">${escapeHtml(airport.name)}</span>
+                    <span class="block text-[11px] text-slate-400 truncate">${escapeHtml(
                         [airport.city, airport.country].filter(Boolean).join(", ")
                     )}</span>
                 </span>
@@ -214,7 +241,6 @@ function setupAirportAutocomplete(inputEl, dropdownEl, displayEl) {
         }
         window.loadIataCodes().then(() => {
             const matches = window.searchAirports(raw, 8);
-            // Hide dropdown if user typed an exact valid 3-letter code with no ambiguity desired on blur
             renderDropdown(matches);
         });
     });
@@ -277,63 +303,86 @@ swapBtn.addEventListener("click", () => {
 // --- AA Flight & Route Suggestions ---
 function updateFlightSuggestions() {
     const flightNum = flightInput.value.trim().replace(/^0+/, "");
-    if (!flightNum || !window.AA_FLIGHTS_READY) {
+    if (!flightNum) {
         flightSuggestionBar.classList.add("hidden");
         flightSuggestionBar.innerHTML = "";
         return;
     }
 
-    const routes = window.getRoutesForFlight(flightNum);
+    const liveVerifyLink = `<a href="${FLIGHTAWARE_BASE_URL}${encodeURIComponent(
+        flightNum
+    )}" target="_blank" rel="noopener noreferrer" class="text-aa-blue hover:underline font-medium shrink-0 inline-flex items-center gap-1">FlightAware <i class="bi bi-arrow-up-right text-[10px]"></i></a>`;
+
+    const routes = window.AA_FLIGHTS_READY ? window.getRoutesForFlight(flightNum) : [];
     if (!routes.length) {
-        flightSuggestionBar.classList.add("hidden");
-        flightSuggestionBar.innerHTML = "";
+        flightSuggestionBar.className =
+            "text-xs rounded-md px-3 py-2 border bg-slate-50 border-slate-200 text-slate-600 flex items-center justify-between gap-2";
+        flightSuggestionBar.innerHTML = `
+            <span>No cached schedule for <span class="font-mono font-medium text-slate-800">AA ${escapeHtml(flightNum)}</span>.</span>
+            ${liveVerifyLink}
+        `;
         return;
     }
 
     const curOrigin = originInput.value.trim().toUpperCase();
     const curDest = destInput.value.trim().toUpperCase();
-    const exactMatch = routes.some(
+    const matchedRoute = routes.find(
         (r) => r.origin === curOrigin && r.destination === curDest
     );
 
-    if (exactMatch) {
+    if (matchedRoute) {
+        const sched = formatRouteSchedule(matchedRoute);
         flightSuggestionBar.className =
-            "mt-2 text-xs rounded-lg px-3 py-2 border bg-emerald-50 border-emerald-200 text-emerald-800 flex items-center gap-2";
+            "text-xs rounded-md px-3 py-2 border bg-emerald-50/70 border-emerald-200 text-emerald-950 flex flex-wrap items-center justify-between gap-2";
         flightSuggestionBar.innerHTML = `
-            <i class="bi bi-check-circle-fill text-emerald-600"></i>
-            <span>Verified in AA flight dataset: <strong>AA ${escapeHtml(flightNum)}</strong> operates <strong>${curOrigin} → ${curDest}</strong>.</span>
+            <span class="inline-flex items-center gap-1.5 flex-wrap">
+                <span class="font-mono font-semibold text-emerald-800">AA ${escapeHtml(flightNum)}</span>
+                <span class="font-mono text-emerald-700">${matchedRoute.origin} → ${matchedRoute.destination}</span>
+                ${sched ? `<span class="text-slate-600 font-mono text-[11px]">${escapeHtml(sched)}</span>` : ""}
+            </span>
+            ${liveVerifyLink}
         `;
         return;
     }
 
     const hasDifferentRoute =
-        curOrigin.length === 3 && curDest.length === 3 && !exactMatch;
+        curOrigin.length === 3 && curDest.length === 3 && !matchedRoute;
 
     flightSuggestionBar.className = hasDifferentRoute
-        ? "mt-2 text-xs rounded-lg px-3 py-2 border bg-amber-50 border-amber-200 text-amber-900 flex flex-wrap items-center justify-between gap-2"
-        : "mt-2 text-xs rounded-lg px-3 py-2 border bg-blue-50 border-blue-200 text-aa-dark flex flex-wrap items-center justify-between gap-2";
+        ? "text-xs rounded-md px-3 py-2 border bg-amber-50/80 border-amber-200 text-amber-950 space-y-1.5"
+        : "text-xs rounded-md px-3 py-2 border bg-slate-50 border-slate-200 text-slate-700 space-y-1.5";
 
-    const buttonsHtml = routes
-        .map(
-            (r) => `
-            <button
-                type="button"
-                data-autofill-origin="${r.origin}"
-                data-autofill-dest="${r.destination}"
-                class="px-2.5 py-1 rounded-md bg-white border border-aa-blue text-aa-blue font-semibold hover:bg-aa-blue hover:text-white transition"
-            >
-                Auto-fill ${r.origin} → ${r.destination}
-            </button>`
-        )
+    const rowsHtml = routes
+        .map((r) => {
+            const sched = formatRouteSchedule(r);
+            return `
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="inline-flex items-center gap-1.5 flex-wrap">
+                    <span class="font-mono font-semibold text-slate-900">${r.origin} → ${r.destination}</span>
+                    ${sched ? `<span class="font-mono text-[11px] text-slate-500">${escapeHtml(sched)}</span>` : ""}
+                </span>
+                <button
+                    type="button"
+                    data-autofill-origin="${r.origin}"
+                    data-autofill-dest="${r.destination}"
+                    class="px-2 py-0.5 rounded border border-slate-300 bg-white text-slate-700 hover:border-aa-blue hover:text-aa-blue font-medium text-[11px] transition"
+                >
+                    Use route
+                </button>
+            </div>`;
+        })
         .join("");
 
-    const prefix = hasDifferentRoute
-        ? `<i class="bi bi-exclamation-triangle-fill text-amber-600"></i> <span>AA ${escapeHtml(flightNum)} usually flies:</span>`
-        : `<i class="bi bi-stars text-aa-blue"></i> <span>Known route for AA ${escapeHtml(flightNum)}:</span>`;
+    const heading = hasDifferentRoute
+        ? `Route mismatch — recent <span class="font-mono font-medium">AA ${escapeHtml(flightNum)}</span> flights:`
+        : `Recent <span class="font-mono font-medium">AA ${escapeHtml(flightNum)}</span> schedule:`;
 
     flightSuggestionBar.innerHTML = `
-        <span class="inline-flex items-center gap-1.5">${prefix}</span>
-        <span class="flex flex-wrap gap-1.5">${buttonsHtml}</span>
+        <div class="flex items-center justify-between gap-2">
+            <span>${heading}</span>
+            ${liveVerifyLink}
+        </div>
+        <div class="space-y-1">${rowsHtml}</div>
     `;
 
     flightSuggestionBar.querySelectorAll("[data-autofill-origin]").forEach((btn) => {
@@ -369,20 +418,22 @@ function updateRouteFlightChips() {
         return;
     }
 
-    routeFlightsLabel.textContent = `Known AA flights on ${origin} → ${dest}:`;
+    routeFlightsLabel.textContent = `Recent AA flights on ${origin} → ${dest}`;
     routeFlightsList.innerHTML = "";
     const activeFlight = flightInput.value.trim().replace(/^0+/, "");
 
-    flights.slice(0, 12).forEach((num) => {
+    flights.slice(0, 12).forEach((entry) => {
         const chip = document.createElement("button");
         chip.type = "button";
-        const isSelected = num === activeFlight;
+        const isSelected = entry.flightNumber === activeFlight;
         chip.className = isSelected
-            ? "quick-chip px-2.5 py-1 rounded-full text-xs font-semibold bg-aa-blue text-white border border-aa-blue"
-            : "quick-chip px-2.5 py-1 rounded-full text-xs font-semibold bg-white text-aa-dark border border-slate-300 hover:border-aa-blue hover:text-aa-blue";
-        chip.textContent = `AA ${num}`;
+            ? "px-2 py-1 rounded text-[11px] font-mono font-medium bg-aa-navy text-white border border-aa-navy"
+            : "px-2 py-1 rounded text-[11px] font-mono font-medium bg-white text-slate-700 border border-slate-300 hover:border-aa-blue hover:text-aa-blue transition";
+        chip.textContent = entry.dep
+            ? `AA ${entry.flightNumber} · ${entry.dep}`
+            : `AA ${entry.flightNumber}`;
         chip.addEventListener("click", () => {
-            flightInput.value = num;
+            flightInput.value = entry.flightNumber;
             updateFlightSuggestions();
             updateRouteFlightChips();
         });
@@ -429,8 +480,8 @@ function validateFormValues() {
     if (!flightNumber || !isoDate || !origin || !dest) {
         return {
             error: {
-                title: "Missing Information",
-                body: "Please fill in the flight number, departure date, origin, and destination airports.",
+                title: "Missing fields",
+                body: "Enter a flight number, departure date, origin, and destination.",
             },
         };
     }
@@ -439,7 +490,7 @@ function validateFormValues() {
     if (!/^\d{1,4}$/.test(flightNumber) || numVal < 1 || numVal > 9999) {
         return {
             error: {
-                title: "Invalid Flight Number",
+                title: "Invalid flight number",
                 body: "AA flight numbers must be between 1 and 9999.",
             },
         };
@@ -449,8 +500,8 @@ function validateFormValues() {
     if (!parsedDate) {
         return {
             error: {
-                title: "Invalid Date",
-                body: "Please select a valid departure date.",
+                title: "Invalid date",
+                body: "Select a valid departure date.",
             },
         };
     }
@@ -458,8 +509,8 @@ function validateFormValues() {
     if (!window.isValidAirportCode(origin) || !window.isValidAirportCode(dest)) {
         return {
             error: {
-                title: "Invalid Airport Code",
-                body: "Airport codes must be valid 3-letter IATA codes (e.g., JFK, ORD, DFW). Try typing a city name to pick from the suggestions.",
+                title: "Invalid airport code",
+                body: "Use valid 3-letter IATA codes (e.g., JFK, ORD, DFW) or pick from the dropdown.",
             },
         };
     }
@@ -467,8 +518,8 @@ function validateFormValues() {
     if (origin === dest) {
         return {
             error: {
-                title: "Same Origin & Destination",
-                body: `Origin and destination airports cannot both be ${origin}.`,
+                title: "Same origin and destination",
+                body: `Origin and destination cannot both be ${origin}.`,
             },
         };
     }
@@ -527,7 +578,6 @@ function addHistoryEntry(entry) {
         ...filtered,
     ];
 
-    // Keep all pinned items + most recent unpinned up to MAX_HISTORY_ITEMS
     const pinnedItems = next.filter((i) => i.pinned);
     const unpinnedItems = next.filter((i) => !i.pinned).slice(0, MAX_HISTORY_ITEMS);
     saveHistory([...pinnedItems, ...unpinnedItems]);
@@ -536,7 +586,11 @@ function addHistoryEntry(entry) {
 
 function renderHistory() {
     const items = loadHistory();
-    items.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.savedAt || 0) - (a.savedAt || 0));
+    items.sort(
+        (a, b) =>
+            Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+            (b.savedAt || 0) - (a.savedAt || 0)
+    );
 
     historyListEl.innerHTML = "";
     const hasUnpinned = items.some((i) => !i.pinned);
@@ -546,7 +600,7 @@ function renderHistory() {
     items.forEach((item) => {
         const row = document.createElement("div");
         row.className =
-            "flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border border-gray-200 hover:border-aa-blue/50 hover:bg-blue-50/40 transition";
+            "flex items-center justify-between gap-2 px-4 py-2.5 hover:bg-slate-50 transition";
 
         const parsedDate = parseIsoDate(item.isoDate);
         const aaUrl = parsedDate
@@ -564,8 +618,8 @@ function renderHistory() {
                 <button
                     type="button"
                     data-action="pin"
-                    title="${item.pinned ? "Unpin search" : "Pin favorite"}"
-                    class="text-base ${item.pinned ? "text-amber-500" : "text-gray-300 hover:text-amber-400"} transition shrink-0"
+                    title="${item.pinned ? "Unpin" : "Pin"}"
+                    class="text-sm ${item.pinned ? "text-amber-500" : "text-slate-300 hover:text-amber-400"} transition shrink-0"
                 >
                     <i class="bi ${item.pinned ? "bi-star-fill" : "bi-star"}"></i>
                 </button>
@@ -574,10 +628,10 @@ function renderHistory() {
                     data-action="fill"
                     class="text-left min-w-0 flex-1 group"
                 >
-                    <div class="flex items-center gap-2 flex-wrap">
-                        <span class="font-bold text-sm text-aa-dark group-hover:text-aa-blue">AA ${escapeHtml(item.flightNumber)}</span>
-                        <span class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700">${escapeHtml(item.origin)} → ${escapeHtml(item.dest)}</span>
-                        <span class="text-xs text-gray-500">${escapeHtml(formatShortDate(item.isoDate))}</span>
+                    <div class="flex items-center gap-2.5 flex-wrap text-xs">
+                        <span class="font-mono font-semibold text-aa-navy group-hover:text-aa-blue">AA ${escapeHtml(item.flightNumber)}</span>
+                        <span class="font-mono text-slate-600">${escapeHtml(item.origin)} → ${escapeHtml(item.dest)}</span>
+                        <span class="text-slate-400">${escapeHtml(formatShortDate(item.isoDate))}</span>
                     </div>
                 </button>
             </div>
@@ -586,18 +640,18 @@ function renderHistory() {
                     href="${escapeHtml(aaUrl)}"
                     target="_blank"
                     rel="noopener noreferrer"
-                    title="Open AA seat map directly"
-                    class="p-1.5 rounded-lg text-gray-400 hover:text-aa-blue hover:bg-white transition"
+                    title="Open seat map"
+                    class="p-1 rounded text-slate-400 hover:text-aa-blue transition"
                 >
-                    <i class="bi bi-box-arrow-up-right text-sm"></i>
+                    <i class="bi bi-box-arrow-up-right text-xs"></i>
                 </a>
                 <button
                     type="button"
                     data-action="delete"
-                    title="Remove from history"
-                    class="p-1.5 rounded-lg text-gray-400 hover:text-red-500 hover:bg-white transition"
+                    title="Remove"
+                    class="p-1 rounded text-slate-400 hover:text-aa-red transition"
                 >
-                    <i class="bi bi-x-lg text-xs"></i>
+                    <i class="bi bi-x-lg text-[11px]"></i>
                 </button>
             </div>
         `;
@@ -657,7 +711,6 @@ formEl.addEventListener("submit", async (event) => {
 
     addHistoryEntry(result);
 
-    // Sync shareable query parameters without reloading
     const shareUrl = buildShareUrl(
         result.flightNumber,
         result.isoDate,
@@ -691,9 +744,9 @@ copyShareLinkBtn.addEventListener("click", () => {
     );
 
     const markCopied = () => {
-        copyShareLinkText.textContent = "Copied!";
+        copyShareLinkText.textContent = "Copied";
         setTimeout(() => {
-            copyShareLinkText.textContent = "Share";
+            copyShareLinkText.textContent = "Copy link";
         }, 1600);
     };
 
@@ -758,7 +811,7 @@ window.addEventListener("DOMContentLoaded", () => {
 
     window.loadAaFlights().then(() => {
         if (window.AA_FLIGHTS_READY && window.AA_FLIGHTS_META.count > 0) {
-            datasetStatusEl.textContent = `${window.AA_FLIGHTS_META.count} AA routes indexed`;
+            datasetStatusEl.textContent = `${window.AA_FLIGHTS_META.count} routes indexed`;
         }
         updateFlightSuggestions();
         updateRouteFlightChips();

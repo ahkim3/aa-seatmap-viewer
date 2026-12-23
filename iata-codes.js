@@ -199,12 +199,24 @@ window.loadAaFlights = function () {
                     if (!window.AA_ROUTE_TO_FLIGHTS[key]) {
                         window.AA_ROUTE_TO_FLIGHTS[key] = [];
                     }
-                    window.AA_ROUTE_TO_FLIGHTS[key].push(flightNum);
+                    window.AA_ROUTE_TO_FLIGHTS[key].push({
+                        flightNumber: flightNum,
+                        dep: route.dep || "",
+                        depTz: route.dtz || "",
+                        arr: route.arr || "",
+                        arrTz: route.atz || "",
+                        durationMin: route.dur || null,
+                    });
                 }
             }
 
             for (const key of Object.keys(window.AA_ROUTE_TO_FLIGHTS)) {
-                window.AA_ROUTE_TO_FLIGHTS[key].sort((a, b) => Number(a) - Number(b));
+                window.AA_ROUTE_TO_FLIGHTS[key].sort((a, b) => {
+                    if (a.dep && b.dep && a.dep !== b.dep) {
+                        return a.dep.localeCompare(b.dep);
+                    }
+                    return Number(a.flightNumber) - Number(b.flightNumber);
+                });
             }
 
             window.AA_FLIGHTS_META = {
@@ -232,6 +244,11 @@ window.getRoutesForFlight = function (flightNumber) {
         destination: r.d,
         lastSeen: r.s || "",
         count: r.c || 1,
+        dep: r.dep || "",
+        depTz: r.dtz || "",
+        arr: r.arr || "",
+        arrTz: r.atz || "",
+        durationMin: r.dur || null,
         seed: Boolean(r.seed),
     }));
 };

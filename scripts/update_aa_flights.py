@@ -358,7 +358,7 @@ def fetch_airlabs_routes(flights: dict[str, list[dict]], iata_to_tz: dict[str, s
     offset = 0
     page_size = 500
 
-    for _ in range(20):
+    for page in range(40):
         url = (
             f"https://airlabs.co/api/v9/routes?airline_iata=AA"
             f"&limit={page_size}&offset={offset}&api_key={api_key}"
@@ -369,6 +369,10 @@ def fetch_airlabs_routes(flights: dict[str, list[dict]], iata_to_tz: dict[str, s
                 payload = json.loads(resp.read().decode("utf-8"))
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             print(f"AirLabs offset={offset} skipped: {exc}", file=sys.stderr)
+            break
+
+        if isinstance(payload, dict) and payload.get("error"):
+            print(f"AirLabs API error at offset={offset}: {payload['error']}", file=sys.stderr)
             break
 
         rows = payload.get("response") if isinstance(payload, dict) else None
@@ -393,14 +397,17 @@ def fetch_airlabs_routes(flights: dict[str, list[dict]], iata_to_tz: dict[str, s
                 arr_time=arr,
                 arr_tz=tz_abbr_for_airport(iata_to_tz.get(dest), now),
                 duration_min=int(dur) if isinstance(dur, (int, float)) else None,
-                count_add=5,
+                count_add=50,
             )
             merged += 1
 
-        if len(rows) < page_size:
+        req_meta = payload.get("request") if isinstance(payload, dict) else None
+        if isinstance(req_meta, dict) and req_meta.get("has_more") is False:
             break
-        offset += page_size
-        time.sleep(0.5)
+        if len(rows) < 50:
+            break
+        offset += len(rows)
+        time.sleep(0.4)
 
     print(f"AirLabs: merged {merged} AA routes.")
     return merged

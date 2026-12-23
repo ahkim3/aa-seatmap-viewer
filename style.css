@@ -1,15 +1,61 @@
 /* Custom styles for aesthetic focus effects */
-input[type="text"]:focus, input[type="number"]:focus {
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="date"]:focus {
     border-color: #3A79AF;
-    box-shadow: 0 0 0 3px rgba(58, 121, 175, 0.4);
+    box-shadow: 0 0 0 3px rgba(58, 121, 175, 0.28);
 }
+
 .submit-button {
     transition: all 0.2s ease;
 }
+
 .submit-button:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 14px rgba(58, 121, 175, 0.25);
 }
+
+/* Autocomplete dropdown */
+.autocomplete-list {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    background: #ffffff;
+    border: 1px solid #d1d5db;
+    border-radius: 0.625rem;
+    box-shadow: 0 12px 24px rgba(15, 23, 42, 0.14);
+    max-height: 240px;
+    overflow-y: auto;
+    z-index: 40;
+}
+
+.autocomplete-item {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+    text-align: left;
+    cursor: pointer;
+    border-bottom: 1px solid #f3f4f6;
+    transition: background-color 0.12s ease;
+}
+
+.autocomplete-item:last-child {
+    border-bottom: none;
+}
+
+.autocomplete-item:hover,
+.autocomplete-item.is-active {
+    background-color: #eff6ff;
+}
+
+/* Quick chips */
+.quick-chip {
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
 /* Style for the simple modal/message box */
 .modal {
     position: fixed;
@@ -17,18 +63,20 @@ input[type="text"]:focus, input[type="number"]:focus {
     left: 0;
     width: 100%;
     height: 100%;
-    background-color: rgba(0, 0, 0, 0.5);
+    background-color: rgba(15, 23, 42, 0.55);
     display: none; /* Hidden by default */
     justify-content: center;
     align-items: center;
     z-index: 100;
+    padding: 1rem;
 }
+
 .modal-content {
     background: white;
     padding: 1.5rem;
-    border-radius: 0.75rem;
-    max-width: 90%;
-    width: 400px;
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+    border-radius: 0.875rem;
+    max-width: 100%;
+    width: 420px;
+    box-shadow: 0 20px 35px rgba(15, 23, 42, 0.25);
     font-size: 1rem;
 }

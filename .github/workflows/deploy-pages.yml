@@ -1,0 +1,96 @@
+name: Deploy Pages
+
+on:
+  push:
+    branches:
+      - main
+      - feat/autocomplete-history-flight-data
+  workflow_dispatch:
+    inputs:
+      beta_branch:
+        description: "Branch to publish at /beta/ (leave blank to deploy main only)"
+        required: false
+        default: "feat/autocomplete-history-flight-data"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main (blue -> /)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-src
+
+      - name: Determine beta branch (green -> /beta/)
+        id: beta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ inputs.beta_branch }}"
+          elif [ "${{ github.ref_name }}" != "main" ]; then
+            TARGET="${{ github.ref_name }}"
+          else
+            TARGET="feat/autocomplete-history-flight-data"
+          fi
+
+          if [ -n "$TARGET" ] && git ls-remote --exit-code --heads "https://github.com/${{ github.repository }}.git" "$TARGET" >/dev/null 2>&1; then
+            echo "branch=$TARGET" >> "$GITHUB_OUTPUT"
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "branch=" >> "$GITHUB_OUTPUT"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout beta branch (green -> /beta/)
+        if: steps.beta.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.beta.outputs.branch }}
+          path: beta-src
+
+      - name: Assemble site artifact
+        shell: bash
+        run: |
+          mkdir -p _site
+          rsync -a \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='scripts' \
+            --exclude='.gitignore' \
+            main-src/ _site/
+
+          if [ "${{ steps.beta.outputs.enabled }}" = "true" ]; then
+            mkdir -p _site/beta
+            rsync -a \
+              --exclude='.git' \
+              --exclude='.github' \
+              --exclude='scripts' \
+              --exclude='.gitignore' \
+              --exclude='CNAME' \
+              beta-src/ _site/beta/
+          fi
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

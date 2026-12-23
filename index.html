@@ -3,311 +3,283 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>AA Seat Map</title>
+        <title>AA Seat View Redirector</title>
         <link
             rel="icon"
             type="image/svg+xml"
-            href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%230f2942'/%3E%3Cpath d='M52 20L36 28 22 14l-5 3 8 15-11 6-5-3-4 2 7 7 3 9 3-3-1-6 11-6 8 15 5-3-3-20 15-8c2-1 3-3 2-5s-3-2-5-1z' fill='%23fff'/%3E%3C/svg%3E"
+            href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%233A79AF'/%3E%3Cpath d='M52 20L36 28 22 14l-5 3 8 15-11 6-5-3-4 2 7 7 3 9 3-3-1-6 11-6 8 15 5-3-3-20 15-8c2-1 3-3 2-5s-3-2-5-1z' fill='%23fff'/%3E%3C/svg%3E"
         />
+        <!-- Load Tailwind CSS -->
         <script src="https://cdn.tailwindcss.com"></script>
+        <!-- Configure Tailwind for Inter font and custom colors -->
         <script>
             tailwind.config = {
                 theme: {
                     extend: {
                         fontFamily: {
-                            sans: ["IBM Plex Sans", "system-ui", "sans-serif"],
-                            mono: ["IBM Plex Mono", "ui-monospace", "monospace"],
+                            sans: ["Inter", "sans-serif"],
                         },
                         colors: {
-                            "aa-navy": "#0f2942",
-                            "aa-blue": "#0078d2",
-                            "aa-red": "#c8102e",
+                            "aa-blue": "#3A79AF",
+                            "aa-dark": "#2C3E50",
+                            "aa-light": "#F4F7F9",
                         },
                     },
                 },
             };
         </script>
+        <!-- Load Inter font -->
         <link
-            href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap"
             rel="stylesheet"
         />
         <link rel="stylesheet" href="style.css" />
+        <!-- Bootstrap Icons CDN for free SVG icons -->
         <link
             rel="stylesheet"
             href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css"
         />
         <script src="iata-codes.js"></script>
     </head>
-    <body class="min-h-screen px-4 py-8 md:py-12 font-sans text-slate-900">
-        <main class="w-full max-w-lg mx-auto space-y-5">
-            <!-- Header -->
-            <header class="flex items-baseline justify-between gap-4 px-0.5">
-                <div>
-                    <h1 class="text-xl font-semibold tracking-tight text-aa-navy">
-                        AA Seat Map
-                    </h1>
-                    <p class="text-xs text-slate-500 mt-0.5">
-                        Direct lookup for American Airlines seat maps
-                    </p>
-                </div>
-                <span
-                    id="datasetStatus"
-                    class="text-[11px] font-mono text-slate-400 shrink-0"
-                ></span>
+    <body
+        class="bg-aa-light min-h-screen flex items-center justify-center p-4 font-sans"
+    >
+        <!-- Main Container -->
+        <div
+            class="w-full max-w-lg bg-white p-8 md:p-10 rounded-xl shadow-2xl border-t-4 border-aa-blue"
+        >
+            <header class="mb-8 text-center">
+                <h1 class="text-3xl font-extrabold text-aa-dark mb-2">
+                    AA Flight Seat Map Finder
+                </h1>
+                <p class="text-gray-500">
+                    Enter flight details to view an American Airlines seat map.
+                </p>
             </header>
 
-            <!-- Lookup Form -->
-            <section
-                class="bg-white border border-slate-200 rounded-lg p-5 md:p-6"
-            >
-                <form id="seatViewForm" class="space-y-4" novalidate>
-                    <!-- Flight Number + Date Row -->
-                    <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
-                        <div class="sm:col-span-5">
-                            <label
-                                for="flightNumber"
-                                class="block text-xs font-medium text-slate-600 mb-1"
-                                >Flight</label
-                            >
-                            <div class="relative">
-                                <span
-                                    class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400 font-mono font-medium text-sm pointer-events-none"
-                                    >AA</span
-                                >
-                                <input
-                                    type="text"
-                                    inputmode="numeric"
-                                    pattern="[0-9]*"
-                                    maxlength="4"
-                                    id="flightNumber"
-                                    name="flightNumber"
-                                    required
-                                    autocomplete="off"
-                                    placeholder="4416"
-                                    class="block w-full pl-10 pr-3 py-2 border border-slate-300 rounded-md placeholder-slate-400 focus:outline-none font-mono text-sm"
-                                />
-                            </div>
-                        </div>
-
-                        <div class="sm:col-span-7">
-                            <div class="flex items-center justify-between mb-1">
-                                <label
-                                    for="departureDate"
-                                    class="block text-xs font-medium text-slate-600"
-                                    >Date</label
-                                >
-                                <div class="flex items-center gap-1">
-                                    <button
-                                        type="button"
-                                        data-date-offset="0"
-                                        class="px-1.5 py-0.5 text-[11px] font-medium rounded border border-slate-200 text-slate-600 hover:border-aa-blue hover:text-aa-blue transition"
-                                    >
-                                        Today
-                                    </button>
-                                    <button
-                                        type="button"
-                                        data-date-offset="1"
-                                        class="px-1.5 py-0.5 text-[11px] font-medium rounded border border-slate-200 text-slate-600 hover:border-aa-blue hover:text-aa-blue transition"
-                                    >
-                                        Tomorrow
-                                    </button>
-                                    <button
-                                        type="button"
-                                        data-date-offset="7"
-                                        class="px-1.5 py-0.5 text-[11px] font-medium rounded border border-slate-200 text-slate-600 hover:border-aa-blue hover:text-aa-blue transition"
-                                    >
-                                        +7d
-                                    </button>
-                                </div>
-                            </div>
-                            <input
-                                type="date"
-                                id="departureDate"
-                                name="departureDate"
-                                required
-                                class="block w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none text-sm"
-                            />
-                        </div>
-                    </div>
-
-                    <!-- Flight schedule / route confirmation bar -->
+            <!-- Flight Detail Form -->
+            <form id="seatViewForm" class="space-y-6" novalidate>
+                <!-- Flight Number -->
+                <div>
+                    <label
+                        for="flightNumber"
+                        class="block text-sm font-medium text-gray-700 mb-1"
+                        >AA Flight Number (e.g., 4416)</label
+                    >
+                    <input
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        maxlength="4"
+                        id="flightNumber"
+                        name="flightNumber"
+                        required
+                        autocomplete="off"
+                        placeholder="4416"
+                        class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-aa-blue text-lg"
+                    />
                     <div
                         id="flightSuggestionBar"
-                        class="hidden text-xs rounded-md px-3 py-2 border"
+                        class="hidden mt-2 text-xs text-gray-600"
                     ></div>
+                </div>
 
-                    <!-- Date warning -->
+                <!-- Departure Date -->
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label
+                            for="departureDate"
+                            class="block text-sm font-medium text-gray-700"
+                            >Departure Date</label
+                        >
+                        <div class="flex items-center gap-2 text-xs">
+                            <button
+                                type="button"
+                                data-date-offset="0"
+                                class="text-aa-blue hover:underline"
+                            >
+                                Today
+                            </button>
+                            <span class="text-gray-300">|</span>
+                            <button
+                                type="button"
+                                data-date-offset="1"
+                                class="text-aa-blue hover:underline"
+                            >
+                                Tomorrow
+                            </button>
+                        </div>
+                    </div>
+                    <input
+                        type="date"
+                        id="departureDate"
+                        name="departureDate"
+                        required
+                        class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-aa-blue text-lg"
+                    />
                     <div
                         id="dateHint"
-                        class="hidden text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-1.5"
+                        class="hidden text-xs text-amber-700 mt-1"
                     ></div>
+                </div>
 
-                    <!-- Origin & Destination -->
-                    <div class="flex items-start gap-2">
-                        <div class="flex-1 min-w-0 relative">
-                            <label
-                                for="originAirport"
-                                class="block text-xs font-medium text-slate-600 mb-1"
-                                >From</label
-                            >
-                            <input
-                                type="text"
-                                id="originAirport"
-                                name="originAirport"
-                                required
-                                autocomplete="off"
-                                aria-autocomplete="list"
-                                aria-controls="originDropdown"
-                                placeholder="JFK or New York"
-                                class="block w-full px-3 py-2 border border-slate-300 rounded-md placeholder-slate-400 focus:outline-none text-sm font-mono"
-                            />
-                            <div
-                                id="originDropdown"
-                                role="listbox"
-                                class="autocomplete-list hidden"
-                            ></div>
-                            <div
-                                id="originAirportName"
-                                class="text-[11px] text-slate-500 mt-1 min-h-[1.1em] truncate"
-                            ></div>
-                        </div>
-
-                        <div class="pt-6 shrink-0">
-                            <button
-                                type="button"
-                                id="swapAirportsBtn"
-                                title="Swap origin and destination"
-                                class="w-8 h-8 flex items-center justify-center rounded-md border border-slate-300 text-slate-600 hover:border-aa-blue hover:text-aa-blue hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-aa-blue/30 transition"
-                            >
-                                <span class="sr-only">Swap</span>
-                                <i class="bi bi-arrow-left-right text-xs"></i>
-                            </button>
-                        </div>
-
-                        <div class="flex-1 min-w-0 relative">
-                            <label
-                                for="destinationAirport"
-                                class="block text-xs font-medium text-slate-600 mb-1"
-                                >To</label
-                            >
-                            <input
-                                type="text"
-                                id="destinationAirport"
-                                name="destinationAirport"
-                                required
-                                autocomplete="off"
-                                aria-autocomplete="list"
-                                aria-controls="destinationDropdown"
-                                placeholder="ORD or Chicago"
-                                class="block w-full px-3 py-2 border border-slate-300 rounded-md placeholder-slate-400 focus:outline-none text-sm font-mono"
-                            />
-                            <div
-                                id="destinationDropdown"
-                                role="listbox"
-                                class="autocomplete-list hidden"
-                            ></div>
-                            <div
-                                id="destinationAirportName"
-                                class="text-[11px] text-slate-500 mt-1 min-h-[1.1em] truncate"
-                            ></div>
-                        </div>
-                    </div>
-
-                    <!-- Known Flights on Selected Route -->
-                    <div
-                        id="routeFlightsBar"
-                        class="hidden rounded-md bg-slate-50 border border-slate-200 px-3 py-2"
-                    >
-                        <div
-                            id="routeFlightsLabel"
-                            class="text-[11px] font-medium text-slate-500 mb-1.5"
-                        ></div>
-                        <div
-                            id="routeFlightsList"
-                            class="flex flex-wrap gap-1.5"
-                        ></div>
-                    </div>
-
-                    <!-- Submit + Share -->
-                    <div class="pt-1 space-y-2.5">
-                        <div class="flex gap-2">
-                            <button
-                                type="submit"
-                                class="submit-button flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-md text-sm font-medium text-white bg-aa-navy hover:bg-aa-blue focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-aa-blue"
-                            >
-                                <span>Open Seat Map</span>
-                                <i class="bi bi-box-arrow-up-right text-xs"></i>
-                            </button>
-                            <button
-                                type="button"
-                                id="copyShareLinkBtn"
-                                title="Copy link to this search"
-                                class="px-3 py-2.5 border border-slate-300 rounded-md text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-aa-blue flex items-center gap-1.5 transition shrink-0"
-                            >
-                                <i class="bi bi-link-45deg text-sm"></i>
-                                <span id="copyShareLinkText">Copy link</span>
-                            </button>
-                        </div>
-
+                <!-- Origin & Destination -->
+                <div class="flex space-x-4 items-start">
+                    <div class="w-1/2 relative">
                         <label
-                            class="inline-flex items-center gap-2 text-xs text-slate-500 cursor-pointer select-none"
+                            for="originAirport"
+                            class="block text-sm font-medium text-gray-700 mb-1"
+                            >Origin Airport</label
+                        >
+                        <input
+                            type="text"
+                            id="originAirport"
+                            name="originAirport"
+                            required
+                            autocomplete="off"
+                            aria-autocomplete="list"
+                            aria-controls="originDropdown"
+                            placeholder="JFK"
+                            class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-aa-blue uppercase text-lg"
+                        />
+                        <div
+                            id="originDropdown"
+                            role="listbox"
+                            class="autocomplete-list hidden"
+                        ></div>
+                        <div
+                            id="originAirportName"
+                            class="text-xs text-gray-500 mt-1 min-h-[1.2em] truncate"
+                        ></div>
+                    </div>
+                    <!-- Swap Button -->
+                    <div class="pt-7 flex flex-col justify-center items-center">
+                        <button
+                            type="button"
+                            id="swapAirportsBtn"
+                            title="Swap Origin and Destination"
+                            class="bg-aa-blue text-white rounded-full p-2 shadow hover:bg-aa-dark focus:outline-none focus:ring-2 focus:ring-aa-blue focus:ring-offset-2"
+                            style="min-width: 2.5rem; min-height: 2.5rem"
+                        >
+                            <span class="sr-only">Swap</span>
+                            <i
+                                class="bi bi-arrow-left-right"
+                                style="font-size: 1.25rem"
+                            ></i>
+                        </button>
+                    </div>
+                    <div class="w-1/2 relative">
+                        <label
+                            for="destinationAirport"
+                            class="block text-sm font-medium text-gray-700 mb-1"
+                            >Destination Airport</label
+                        >
+                        <input
+                            type="text"
+                            id="destinationAirport"
+                            name="destinationAirport"
+                            required
+                            autocomplete="off"
+                            aria-autocomplete="list"
+                            aria-controls="destinationDropdown"
+                            placeholder="ORD"
+                            class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm placeholder-gray-400 focus:outline-none focus:ring-aa-blue uppercase text-lg"
+                        />
+                        <div
+                            id="destinationDropdown"
+                            role="listbox"
+                            class="autocomplete-list hidden"
+                        ></div>
+                        <div
+                            id="destinationAirportName"
+                            class="text-xs text-gray-500 mt-1 min-h-[1.2em] truncate"
+                        ></div>
+                    </div>
+                </div>
+
+                <!-- Known flights for selected route -->
+                <div
+                    id="routeFlightsBar"
+                    class="hidden text-xs text-gray-600"
+                >
+                    <div id="routeFlightsLabel" class="mb-1.5 text-gray-500"></div>
+                    <div
+                        id="routeFlightsList"
+                        class="flex flex-wrap gap-1.5"
+                    ></div>
+                </div>
+
+                <!-- Submit Button -->
+                <div class="space-y-3">
+                    <button
+                        type="submit"
+                        class="submit-button w-full flex justify-center py-3 px-4 border border-transparent rounded-lg shadow-md text-lg font-semibold text-white bg-aa-blue hover:bg-opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-aa-blue"
+                    >
+                        View Seat Map
+                    </button>
+
+                    <div
+                        class="flex items-center justify-between text-xs text-gray-500"
+                    >
+                        <label
+                            class="inline-flex items-center gap-1.5 cursor-pointer select-none"
                         >
                             <input
                                 type="checkbox"
                                 id="openInNewTab"
                                 checked
-                                class="rounded border-slate-300 text-aa-blue focus:ring-aa-blue"
+                                class="rounded border-gray-300 text-aa-blue focus:ring-aa-blue"
                             />
                             <span>Open in new tab</span>
                         </label>
+                        <button
+                            type="button"
+                            id="copyShareLinkBtn"
+                            class="text-aa-blue hover:underline inline-flex items-center gap-1"
+                        >
+                            <i class="bi bi-link-45deg text-sm"></i>
+                            <span id="copyShareLinkText">Copy link</span>
+                        </button>
                     </div>
-                </form>
-            </section>
+                </div>
+            </form>
 
-            <!-- Recent Searches -->
+            <!-- Recent Searches (shown only when history exists) -->
             <section
                 id="historySection"
-                class="bg-white border border-slate-200 rounded-lg overflow-hidden"
+                class="hidden mt-8 pt-6 border-t border-gray-200"
             >
-                <div
-                    class="flex items-center justify-between px-4 py-2.5 border-b border-slate-100 bg-slate-50/70"
-                >
-                    <h2 class="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                        Recent
+                <div class="flex items-center justify-between mb-3">
+                    <h2 class="text-sm font-semibold text-aa-dark">
+                        Recent Searches
                     </h2>
                     <button
                         type="button"
                         id="clearHistoryBtn"
-                        class="hidden text-[11px] font-medium text-slate-400 hover:text-aa-red transition"
+                        class="hidden text-xs text-gray-400 hover:text-red-500"
                     >
-                        Clear unpinned
+                        Clear
                     </button>
                 </div>
-                <div id="historyList" class="divide-y divide-slate-100"></div>
-                <p
-                    id="historyEmpty"
-                    class="text-xs text-slate-400 px-4 py-4 text-center"
-                >
-                    No recent searches yet.
-                </p>
+                <div id="historyList" class="space-y-2"></div>
             </section>
-        </main>
+        </div>
 
-        <!-- Error Modal -->
+        <!-- Simple Message Box (Modal) -->
         <div id="messageModal" class="modal" role="dialog" aria-modal="true">
             <div class="modal-content">
-                <h3 class="text-base font-semibold text-slate-900 mb-1.5" id="modalTitle">
+                <h3 class="text-xl font-bold text-aa-dark mb-3" id="modalTitle">
                     Error
                 </h3>
-                <p id="modalBody" class="text-slate-600 text-sm mb-4">
+                <p id="modalBody" class="text-gray-700 mb-4">
                     An unknown error occurred.
                 </p>
                 <button
                     type="button"
                     id="closeModalBtn"
-                    class="w-full py-2 bg-aa-navy text-white text-sm font-medium rounded-md hover:bg-slate-800 transition"
+                    class="w-full py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition"
                 >
-                    Dismiss
+                    Close
                 </button>
             </div>
         </div>

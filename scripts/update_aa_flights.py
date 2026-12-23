@@ -41,10 +41,14 @@ ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = ROOT / "airports.csv"
 OUT_PATH = ROOT / "data" / "aa-flights.json"
 
-AAL_CALLSIGN_RE = re.compile(r"^AAL0*([1-9]\d{0,3})$")
+# Mainline AA (AAL) + wholly-owned American Eagle carriers (Envoy ENY, PSA JIA, Piedmont PDT)
+AAL_CALLSIGN_RE = re.compile(r"^(?:AAL|ENY|JIA|PDT)0*([1-9]\d{0,3})$")
 IATA_RE = re.compile(r"^[A-Z]{3}$")
 BTS_PREZIP_BASE = "https://transtats.bts.gov/PREZIP/"
-BTS_FILE_PREFIX = "On_Time_Marketing_Carrier_On_Time_Performance_(Beginning_January_2018)_"
+BTS_FILE_PREFIX = "On_Time_Marketing_Carrier_On_Time_Performance_Beginning_January_2018_"
+BTS_ZIP_HREF_RE = re.compile(
+    r"On_Time_Marketing_Carrier_On_Time_Performance_\(?Beginning_January_2018\)?_(\d{4})_(\d{1,2})\.zip"
+)
 
 RETENTION_DAYS = 120
 WINDOW_SECONDS = 7200
@@ -173,11 +177,27 @@ def merge_route(
 
 
 # --- Source 1: US DOT BTS Marketing Carrier On-Time Performance ---
-def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str]) -> int:
-    """Download the latest monthly BTS Marketing Carrier ZIP and merge AA flights."""
+def discover_bts_candidates() -> list[tuple[int, int, str]]:
+    """Find the newest BTS Marketing Carrier ZIPs from /PREZIP/ listing, with fallback."""
+    found: list[tuple[int, int, str]] = []
+    try:
+        req = urllib.request.Request(BTS_PREZIP_BASE, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
+            html = resp.read().decode("utf-8", errors="replace")
+        seen_files: set[str] = set()
+        for match in BTS_ZIP_HREF_RE.finditer(html):
+            filename = match.group(0)
+            if filename in seen_files:
+                continue
+            seen_files.add(filename)
+            found.append((int(match.group(1)), int(match.group(2)), f"{BTS_PREZIP_BASE}{filename}"))
+        found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        if found:
+            return found[:4]
+    except (urllib.error.URLError, TimeoutError) as exc:
+        print(f"BTS directory listing skipped ({exc}); trying direct monthly URLs.", file=sys.stderr)
+
     now = datetime.now(timezone.utc)
-    # BTS typically lags 2 months; try going backwards up to 8 months
-    candidate_urls: list[tuple[int, int, str]] = []
     year, month = now.year, now.month
     for _ in range(8):
         month -= 1
@@ -185,7 +205,14 @@ def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str])
             month = 12
             year -= 1
         url = f"{BTS_PREZIP_BASE}{BTS_FILE_PREFIX}{year}_{month}.zip"
-        candidate_urls.append((year, month, url))
+        found.append((year, month, url))
+    return found
+
+
+def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str]) -> int:
+    """Download the latest monthly BTS Marketing Carrier ZIP and merge AA flights."""
+    now = datetime.now(timezone.utc)
+    candidate_urls = discover_bts_candidates()
 
     zip_path: Path | None = None
     chosen_label = ""
@@ -193,7 +220,7 @@ def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str])
         for y, m, url in candidate_urls:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             try:
-                with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as resp:
+                with urllib.request.urlopen(req, timeout=90) as resp:
                     if resp.status != 200:
                         continue
                     with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
@@ -205,7 +232,8 @@ def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str])
                         zip_path = Path(tmp.name)
                         chosen_label = f"{y}-{m:02d}"
                         break
-            except (urllib.error.URLError, TimeoutError):
+            except (urllib.error.URLError, TimeoutError) as exc:
+                print(f"BTS candidate {y}-{m:02d} failed: {exc}", file=sys.stderr)
                 continue
 
         if not zip_path:

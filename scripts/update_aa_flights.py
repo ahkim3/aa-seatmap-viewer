@@ -209,10 +209,20 @@ def discover_bts_candidates() -> list[tuple[int, int, str]]:
     return found
 
 
-def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str]) -> int:
+def fetch_bts_latest(
+    flights: dict[str, list[dict]],
+    iata_to_tz: dict[str, str],
+    last_bts_month: str | None = None,
+) -> tuple[int, str | None]:
     """Download the latest monthly BTS Marketing Carrier ZIP and merge AA flights."""
     now = datetime.now(timezone.utc)
     candidate_urls = discover_bts_candidates()
+    if candidate_urls and last_bts_month:
+        newest_y, newest_m, _ = candidate_urls[0]
+        newest_label = f"{newest_y}-{newest_m:02d}"
+        if newest_label == last_bts_month:
+            print(f"BTS ({newest_label}): already ingested; skipping download.")
+            return 0, last_bts_month
 
     zip_path: Path | None = None
     chosen_label = ""
@@ -238,7 +248,7 @@ def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str])
 
         if not zip_path:
             print("BTS: no recent monthly ZIP reachable; skipping.", file=sys.stderr)
-            return 0
+            return 0, last_bts_month
 
         # Aggregate (flight_num, origin, dest) -> counters of (dep, arr, dur, last_date)
         dep_counts: dict[tuple[str, str, str], Counter] = defaultdict(Counter)
@@ -250,50 +260,61 @@ def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str])
         with zipfile.ZipFile(zip_path, "r") as zf:
             csv_names = [n for n in zf.namelist() if n.lower().endswith(".csv")]
             if not csv_names:
-                return 0
+                return 0, last_bts_month
             with zf.open(csv_names[0], "r") as raw_f:
-                reader = csv.DictReader(io.TextIOWrapper(raw_f, encoding="utf-8", errors="replace"))
+                reader = csv.reader(io.TextIOWrapper(raw_f, encoding="utf-8", errors="replace"))
+                header = next(reader, None)
+                if not header:
+                    return 0, last_bts_month
+                col = {name.strip(): idx for idx, name in enumerate(header)}
+
+                carrier_idx = col.get("Marketing_Airline_Network", col.get("Reporting_Airline"))
+                fnum_idx = col.get("Flight_Number_Marketing_Airline", col.get("Flight_Number_Reporting_Airline"))
+                origin_idx = col.get("Origin")
+                dest_idx = col.get("Dest")
+                dep_idx = col.get("CRSDepTime")
+                arr_idx = col.get("CRSArrTime")
+                dur_idx = col.get("CRSElapsedTime")
+                date_idx = col.get("FlightDate")
+
+                if None in (carrier_idx, fnum_idx, origin_idx, dest_idx):
+                    print("BTS: expected columns missing from CSV header.", file=sys.stderr)
+                    return 0, last_bts_month
+
                 for row in reader:
-                    carrier = (
-                        row.get("Marketing_Airline_Network")
-                        or row.get("Reporting_Airline")
-                        or ""
-                    ).strip().upper()
-                    if carrier != "AA":
+                    if len(row) <= max(carrier_idx, fnum_idx, origin_idx, dest_idx):
+                        continue
+                    if row[carrier_idx].strip().upper() != "AA":
                         continue
 
-                    fnum = (
-                        row.get("Flight_Number_Marketing_Airline")
-                        or row.get("Flight_Number_Reporting_Airline")
-                        or ""
-                    ).strip().lstrip("0")
-                    origin = (row.get("Origin") or "").strip().upper()
-                    dest = (row.get("Dest") or "").strip().upper()
+                    fnum = row[fnum_idx].strip().lstrip("0")
+                    origin = row[origin_idx].strip().upper()
+                    dest = row[dest_idx].strip().upper()
                     if not fnum.isdigit() or not IATA_RE.match(origin) or not IATA_RE.match(dest) or origin == dest:
                         continue
 
                     key = (fnum, origin, dest)
                     freq[key] += 1
 
-                    dep = format_bts_hhmm(row.get("CRSDepTime"))
-                    arr = format_bts_hhmm(row.get("CRSArrTime"))
-                    if dep:
-                        dep_counts[key][dep] += 1
-                    if arr:
-                        arr_counts[key][arr] += 1
-
-                    elapsed = row.get("CRSElapsedTime")
-                    if elapsed:
+                    if dep_idx is not None and dep_idx < len(row):
+                        dep = format_bts_hhmm(row[dep_idx])
+                        if dep:
+                            dep_counts[key][dep] += 1
+                    if arr_idx is not None and arr_idx < len(row):
+                        arr = format_bts_hhmm(row[arr_idx])
+                        if arr:
+                            arr_counts[key][arr] += 1
+                    if dur_idx is not None and dur_idx < len(row) and row[dur_idx]:
                         try:
-                            dur_val = int(round(float(elapsed)))
+                            dur_val = int(round(float(row[dur_idx])))
                             if 15 <= dur_val <= 1200:
                                 dur_totals[key].append(dur_val)
                         except ValueError:
                             pass
-
-                    fdate = (row.get("FlightDate") or "").strip()
-                    if fdate and fdate > last_dates.get(key, ""):
-                        last_dates[key] = fdate
+                    if date_idx is not None and date_idx < len(row):
+                        fdate = row[date_idx].strip()
+                        if fdate and fdate > last_dates.get(key, ""):
+                            last_dates[key] = fdate
 
         merged = 0
         for key, cnt in freq.items():
@@ -319,7 +340,7 @@ def fetch_bts_latest(flights: dict[str, list[dict]], iata_to_tz: dict[str, str])
             merged += 1
 
         print(f"BTS ({chosen_label}): merged {merged} AA mainline + Eagle routes.")
-        return merged
+        return merged, chosen_label
     finally:
         if zip_path and zip_path.exists():
             zip_path.unlink(missing_ok=True)
@@ -385,7 +406,7 @@ def fetch_airlabs_routes(flights: dict[str, list[dict]], iata_to_tz: dict[str, s
     return merged
 
 
-# --- Source 3: OpenSky Network (international AAL callsigns fallback) ---
+# --- Source 3: OpenSky Network (international & live Eagle callsigns) ---
 def fetch_opensky_recent(
     flights: dict[str, list[dict]],
     icao_to_iata: dict[str, str],
@@ -449,9 +470,9 @@ def fetch_opensky_recent(
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             print(f"OpenSky {cursor}-{win_end} skipped: {exc}", file=sys.stderr)
         cursor = win_end
-        time.sleep(1.0)
+        time.sleep(0.5)
 
-    print(f"OpenSky: merged {observed} AAL observations.")
+    print(f"OpenSky: merged {observed} AA/Eagle observations.")
     return observed
 
 
@@ -467,7 +488,16 @@ def prune_stale(flights: dict[str, list[dict]], cutoff_date: str) -> dict[str, l
             and (r.get("seed") or str(r.get("s", "")) >= cutoff_date)
         ]
         if fresh:
-            fresh.sort(key=lambda r: (-int(r.get("c", 1)), r.get("o", ""), r.get("d", "")))
+            # Prefer most recently observed month first (so live OpenSky beats 2-month-old BTS
+            # when AA reassigns a flight number), then higher frequency within the same month.
+            fresh.sort(
+                key=lambda r: (
+                    str(r.get("s", ""))[:7],
+                    int(r.get("c", 1)),
+                    str(r.get("s", "")),
+                ),
+                reverse=True,
+            )
             cleaned[flight_num] = fresh[:4]
     return dict(sorted(cleaned.items(), key=lambda kv: int(kv[0])))
 
@@ -476,9 +506,11 @@ def main() -> None:
     icao_to_iata, iata_to_tz = load_airport_metadata()
     data = load_existing()
     flights: dict[str, list[dict]] = data.get("flights", {})
+    last_bts_month = data.get("btsMonth")
 
     sources_used: list[str] = []
-    if fetch_bts_latest(flights, iata_to_tz) > 0:
+    bts_count, new_bts_month = fetch_bts_latest(flights, iata_to_tz, last_bts_month)
+    if bts_count > 0 or new_bts_month:
         sources_used.append("US DOT BTS")
     if fetch_airlabs_routes(flights, iata_to_tz) > 0:
         sources_used.append("AirLabs")
@@ -491,6 +523,7 @@ def main() -> None:
 
     output = {
         "updatedAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "btsMonth": new_bts_month,
         "source": " + ".join(sources_used) if sources_used else data.get("source", "Seed"),
         "flights": pruned,
     }

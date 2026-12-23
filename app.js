@@ -21,6 +21,7 @@ const routeFlightsBar = document.getElementById("routeFlightsBar");
 const routeFlightsLabel = document.getElementById("routeFlightsLabel");
 const routeFlightsList = document.getElementById("routeFlightsList");
 const openInNewTabCheckbox = document.getElementById("openInNewTab");
+const clearFormBtn = document.getElementById("clearFormBtn");
 const copyShareLinkBtn = document.getElementById("copyShareLinkBtn");
 const copyShareLinkText = document.getElementById("copyShareLinkText");
 const historySectionEl = document.getElementById("historySection");
@@ -109,6 +110,20 @@ function formatRouteSchedule(route) {
     }
     if (route.durationMin) {
         parts.push(formatDuration(route.durationMin));
+    }
+    if (route.lastSeen) {
+        const parsed = parseIsoDate(route.lastSeen);
+        const now = new Date();
+        if (
+            parsed &&
+            (parsed.year !== now.getFullYear() || parsed.month !== now.getMonth() + 1)
+        ) {
+            const monthLabel = parsed.date.toLocaleDateString(undefined, {
+                month: "short",
+                year: "numeric",
+            });
+            parts.push(monthLabel);
+        }
     }
     return parts.join(", ");
 }
@@ -724,6 +739,26 @@ formEl.addEventListener("submit", async (event) => {
     } else {
         window.location.href = finalUrl;
     }
+});
+
+// --- Clear Form ---
+clearFormBtn.addEventListener("click", () => {
+    flightInput.value = "";
+    dateInput.value = getOffsetDateString(0);
+    originInput.value = "";
+    destInput.value = "";
+    originNameEl.textContent = "";
+    destNameEl.textContent = "";
+    dateHintEl.classList.add("hidden");
+    dateHintEl.textContent = "";
+    flightSuggestionBar.classList.add("hidden");
+    flightSuggestionBar.innerHTML = "";
+    routeFlightsBar.classList.add("hidden");
+    routeFlightsList.innerHTML = "";
+    if (window.location.search) {
+        window.history.replaceState({}, "", window.location.pathname);
+    }
+    flightInput.focus();
 });
 
 // --- Share Link Copy ---

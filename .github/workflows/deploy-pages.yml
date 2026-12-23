@@ -5,6 +5,9 @@ on:
     branches:
       - main
       - feat/autocomplete-history-flight-data
+  workflow_run:
+    workflows: ["Update Flight Data"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       beta_branch:

@@ -1,5 +1,7 @@
 /* Custom styles for aesthetic focus effects */
-input[type="text"]:focus, input[type="number"]:focus {
+input[type="text"]:focus,
+input[type="number"]:focus,
+input[type="date"]:focus {
     border-color: #3A79AF;
     box-shadow: 0 0 0 3px rgba(58, 121, 175, 0.4);
 }
@@ -9,6 +11,43 @@ input[type="text"]:focus, input[type="number"]:focus {
 .submit-button:hover {
     transform: translateY(-2px);
     box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+}
+/* Airport autocomplete dropdown */
+.autocomplete-list {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    min-width: 100%;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 3rem));
+    background: white;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.12);
+    max-height: 240px;
+    overflow-y: auto;
+    z-index: 40;
+}
+.autocomplete-list-right {
+    left: auto;
+    right: 0;
+}
+.autocomplete-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+    cursor: pointer;
+    border-bottom: 1px solid #f3f4f6;
+}
+.autocomplete-item:last-child {
+    border-bottom: none;
+}
+.autocomplete-item:hover,
+.autocomplete-item.is-active {
+    background-color: #f4f7f9;
 }
 /* Style for the simple modal/message box */
 .modal {

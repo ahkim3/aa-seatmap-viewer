@@ -1,4 +1,4 @@
-name: Deploy GitHub Pages (Blue/Green)
+name: Deploy Pages
 
 on:
   push:
@@ -28,13 +28,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout main (Blue -> /)
+      - name: Checkout main (blue -> /)
         uses: actions/checkout@v4
         with:
           ref: main
           path: main-src
 
-      - name: Determine beta branch (Green -> /beta/)
+      - name: Determine beta branch (green -> /beta/)
         id: beta
         shell: bash
         run: |
@@ -54,18 +54,17 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Checkout beta branch (Green -> /beta/)
+      - name: Checkout beta branch (green -> /beta/)
         if: steps.beta.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ steps.beta.outputs.branch }}
           path: beta-src
 
-      - name: Assemble _site artifact
+      - name: Assemble site artifact
         shell: bash
         run: |
           mkdir -p _site
-          # Copy main (Blue) to root, excluding repo metadata and build scripts
           rsync -a \
             --exclude='.git' \
             --exclude='.github' \
@@ -73,7 +72,6 @@ jobs:
             --exclude='.gitignore' \
             main-src/ _site/
 
-          # Copy beta branch (Green) to /beta/ if active
           if [ "${{ steps.beta.outputs.enabled }}" = "true" ]; then
             mkdir -p _site/beta
             rsync -a \
@@ -85,7 +83,7 @@ jobs:
               beta-src/ _site/beta/
           fi
 
-      - name: Setup Pages
+      - name: Configure Pages
         uses: actions/configure-pages@v5
 
       - name: Upload Pages artifact

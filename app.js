@@ -158,8 +158,8 @@ function showAirportName(inputEl, displayEl) {
         const name = window.getAirportName(code);
         displayEl.textContent = name || "Unknown airport code";
         displayEl.className = name
-            ? "text-xs text-gray-500 mt-1 min-h-[1.2em] truncate"
-            : "text-xs text-red-500 mt-1 min-h-[1.2em] truncate";
+            ? "text-xs text-gray-500 mt-1 min-h-[1.2em] leading-snug break-words"
+            : "text-xs text-red-500 mt-1 min-h-[1.2em] leading-snug break-words";
     });
 }
 
@@ -196,10 +196,10 @@ function setupAirportAutocomplete(inputEl, dropdownEl, displayEl) {
             btn.role = "option";
             btn.className = "autocomplete-item";
             btn.innerHTML = `
-                <span class="font-semibold text-xs text-aa-blue w-9 shrink-0">${airport.code}</span>
+                <span class="font-semibold text-xs text-aa-blue w-9 pt-0.5 shrink-0">${airport.code}</span>
                 <span class="min-w-0 flex-1">
-                    <span class="block text-xs text-gray-800 truncate">${escapeHtml(airport.name)}</span>
-                    <span class="block text-[11px] text-gray-400 truncate">${escapeHtml(
+                    <span class="block text-xs text-gray-800 leading-snug break-words">${escapeHtml(airport.name)}</span>
+                    <span class="block text-[11px] text-gray-400 leading-snug break-words">${escapeHtml(
                         [airport.city, airport.country].filter(Boolean).join(", ")
                     )}</span>
                 </span>

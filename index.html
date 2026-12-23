@@ -124,8 +124,8 @@
                 </div>
 
                 <!-- Origin & Destination -->
-                <div class="flex space-x-4 items-start">
-                    <div class="w-1/2 relative">
+                <div class="flex items-start gap-3">
+                    <div class="flex-1 min-w-0 relative">
                         <label
                             for="originAirport"
                             class="block text-sm font-medium text-gray-700 mb-1"
@@ -149,11 +149,11 @@
                         ></div>
                         <div
                             id="originAirportName"
-                            class="text-xs text-gray-500 mt-1 min-h-[1.2em] truncate"
+                            class="text-xs text-gray-500 mt-1 min-h-[1.2em] leading-snug break-words"
                         ></div>
                     </div>
                     <!-- Swap Button -->
-                    <div class="pt-7 flex flex-col justify-center items-center">
+                    <div class="pt-7 shrink-0 flex flex-col justify-center items-center">
                         <button
                             type="button"
                             id="swapAirportsBtn"
@@ -168,7 +168,7 @@
                             ></i>
                         </button>
                     </div>
-                    <div class="w-1/2 relative">
+                    <div class="flex-1 min-w-0 relative">
                         <label
                             for="destinationAirport"
                             class="block text-sm font-medium text-gray-700 mb-1"
@@ -188,11 +188,11 @@
                         <div
                             id="destinationDropdown"
                             role="listbox"
-                            class="autocomplete-list hidden"
+                            class="autocomplete-list autocomplete-list-right hidden"
                         ></div>
                         <div
                             id="destinationAirportName"
-                            class="text-xs text-gray-500 mt-1 min-h-[1.2em] truncate"
+                            class="text-xs text-gray-500 mt-1 min-h-[1.2em] leading-snug break-words"
                         ></div>
                     </div>
                 </div>

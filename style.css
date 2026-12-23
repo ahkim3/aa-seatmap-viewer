@@ -16,19 +16,25 @@ input[type="date"]:focus {
 .autocomplete-list {
     position: absolute;
     left: 0;
-    right: 0;
     top: calc(100% + 4px);
+    min-width: 100%;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 3rem));
     background: white;
     border: 1px solid #d1d5db;
     border-radius: 0.5rem;
     box-shadow: 0 8px 16px rgba(0, 0, 0, 0.12);
-    max-height: 220px;
+    max-height: 240px;
     overflow-y: auto;
     z-index: 40;
 }
+.autocomplete-list-right {
+    left: auto;
+    right: 0;
+}
 .autocomplete-item {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 0.5rem;
     width: 100%;
     padding: 0.5rem 0.75rem;

@@ -1,3 +1,14 @@
+/* Prevent iOS Safari date input from overflowing its container */
+input[type="date"] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 2.875rem;
+    background-color: #ffffff;
+}
 /* Custom styles for aesthetic focus effects */
 input[type="text"]:focus,
 input[type="number"]:focus,

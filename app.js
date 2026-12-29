@@ -814,12 +814,14 @@ function renderHistory() {
                 <button
                     type="button"
                     data-action="fill"
-                    class="text-left min-w-0 flex-1 text-sm text-aa-dark hover:text-aa-blue truncate"
+                    class="text-left min-w-0 flex-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-sm text-aa-dark hover:text-aa-blue"
                 >
-                    <span class="font-semibold">AA ${escapeHtml(item.flightNumber)}</span>
-                    <span class="text-gray-500 mx-1">·</span>
-                    <span>${escapeHtml(item.origin)} → ${escapeHtml(item.dest)}</span>
-                    <span class="text-gray-400 text-xs ml-1.5">${escapeHtml(formatShortDate(item.isoDate))}</span>
+                    <span class="whitespace-nowrap">
+                        <span class="font-semibold">AA ${escapeHtml(item.flightNumber)}</span>
+                        <span class="text-gray-500 mx-1">·</span>
+                        <span>${escapeHtml(item.origin)} → ${escapeHtml(item.dest)}</span>
+                    </span>
+                    <span class="text-gray-400 text-xs whitespace-nowrap">${escapeHtml(formatShortDate(item.isoDate))}</span>
                 </button>
             </div>
             <div class="flex items-center gap-1 shrink-0">
